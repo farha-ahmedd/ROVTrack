@@ -1,8 +1,8 @@
 /**
  * routes/monthly.js
- * Read cached monthly income records and credit a month's salary.
- * Crediting marks the month and creates an income_credit transaction dated on
- * the payday (the 1st of the following month).
+ * Read cached monthly income records and credit a month's salary — all scoped to
+ * the authenticated user (req.userId). Crediting marks the month and creates an
+ * income_credit transaction dated on the payday (the 1st of the following month).
  */
 
 const express = require('express');
@@ -29,8 +29,10 @@ function toApiMonthly(row) {
 /** GET /api/monthly */
 router.get('/', (req, res) => {
   // Ensure records are fresh (ongoing trips advance daily).
-  recalcMonthlyIncome(db);
-  const rows = db.prepare('SELECT * FROM monthly_income ORDER BY year DESC, month DESC').all();
+  recalcMonthlyIncome(db, req.userId);
+  const rows = db
+    .prepare('SELECT * FROM monthly_income WHERE user_id = ? ORDER BY year DESC, month DESC')
+    .all(req.userId);
   res.json({ success: true, data: rows.map(toApiMonthly) });
 });
 
@@ -51,7 +53,9 @@ router.post('/:year/:month/credit', (req, res) => {
     return res.status(400).json({ success: false, error: 'This month is not payable yet' });
   }
 
-  const record = db.prepare('SELECT * FROM monthly_income WHERE year = ? AND month = ?').get(year, month);
+  const record = db
+    .prepare('SELECT * FROM monthly_income WHERE user_id = ? AND year = ? AND month = ?')
+    .get(req.userId, year, month);
   if (!record) return res.status(404).json({ success: false, error: 'No income recorded for that month' });
   if (record.is_credited) return res.status(400).json({ success: false, error: 'Already credited' });
   if (record.total_income <= 0) return res.status(400).json({ success: false, error: 'Nothing to credit' });
@@ -66,9 +70,9 @@ router.post('/:year/:month/credit', (req, res) => {
 
   const credit = db.transaction(() => {
     db.prepare(
-      `INSERT INTO transactions (amount, type, category, description, date)
-       VALUES (?, 'income_credit', 'Salary', ?, ?)`
-    ).run(record.total_income, `${monthName} ${year} salary`, payDate);
+      `INSERT INTO transactions (user_id, amount, type, category, description, date)
+       VALUES (?, ?, 'income_credit', 'Salary', ?, ?)`
+    ).run(req.userId, record.total_income, `${monthName} ${year} salary`, payDate);
     db.prepare(
       `UPDATE monthly_income SET is_credited = 1, credited_at = datetime('now'), updated_at = datetime('now')
        WHERE id = ?`
@@ -76,7 +80,7 @@ router.post('/:year/:month/credit', (req, res) => {
   });
   credit();
 
-  logger.info(`Credited salary for ${year}-${month}`);
+  logger.info(`Credited salary for user ${req.userId} ${year}-${month}`);
   const updated = db.prepare('SELECT * FROM monthly_income WHERE id = ?').get(record.id);
   res.json({ success: true, data: toApiMonthly(updated) });
 });

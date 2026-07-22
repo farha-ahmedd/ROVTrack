@@ -54,7 +54,7 @@ export default function Settings() {
   return (
     <Page>
       <h1 className="mb-1 font-heading text-2xl font-semibold text-slate-100">Settings</h1>
-      <p className="mb-6 text-xs text-status-neutral">Signed in as {user?.username || 'pilot'}.</p>
+      <p className="mb-6 text-xs text-status-neutral">Signed in as {user?.full_name || user?.email || ''}.</p>
 
       <form onSubmit={save} className="glass-panel max-w-lg space-y-4 p-6">
         <div className="grid grid-cols-2 gap-3">

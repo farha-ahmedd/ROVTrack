@@ -1,7 +1,7 @@
 /**
  * routes/dashboard.js
- * Aggregated dashboard payload: KPIs, chart series, recent transactions, active trips.
- * All money returned in display dollars.
+ * Aggregated dashboard payload for the authenticated user (req.userId): KPIs,
+ * chart series, recent transactions, active trips. All money returned in dollars.
  */
 
 const express = require('express');
@@ -19,16 +19,17 @@ function monthLabel(year, month) {
 
 /** GET /api/dashboard */
 router.get('/', (req, res) => {
-  recalcMonthlyIncome(db);
+  const uid = req.userId;
+  recalcMonthlyIncome(db, uid);
 
-  const settings = db.prepare('SELECT * FROM settings ORDER BY id LIMIT 1').get();
+  const settings = db.prepare('SELECT * FROM settings WHERE user_id = ?').get(uid);
   const now = new Date();
   const curY = now.getUTCFullYear();
   const curM = now.getUTCMonth() + 1;
   const prevY = curM === 1 ? curY - 1 : curY;
   const prevM = curM === 1 ? 12 : curM - 1;
 
-  const monthly = db.prepare('SELECT * FROM monthly_income').all();
+  const monthly = db.prepare('SELECT * FROM monthly_income WHERE user_id = ?').all(uid);
   const findMonth = (y, m) => monthly.find((r) => r.year === y && r.month === m);
 
   const thisMonth = findMonth(curY, curM);
@@ -40,14 +41,14 @@ router.get('/', (req, res) => {
     .reduce((s, r) => s + r.total_income, 0);
 
   const kpis = {
-    current_balance: computeBalance(db) / 100,
+    current_balance: computeBalance(db, uid) / 100,
     this_month_earnings: thisMonth ? thisMonth.total_income / 100 : 0,
     previous_month_paid: prevMonth ? prevMonth.total_income / 100 : 0,
-    total_expenses: totalExpenses(db) / 100,
-    net_profit: (totalAccumulatedIncome(db) - totalExpenses(db)) / 100,
+    total_expenses: totalExpenses(db, uid) / 100,
+    net_profit: (totalAccumulatedIncome(db, uid) - totalExpenses(db, uid)) / 100,
     pending_income: pendingCents / 100,
-    total_accumulated_income: totalAccumulatedIncome(db) / 100,
-    active_trips: db.prepare('SELECT COUNT(*) AS c FROM trips WHERE is_ongoing = 1').get().c,
+    total_accumulated_income: totalAccumulatedIncome(db, uid) / 100,
+    active_trips: db.prepare('SELECT COUNT(*) AS c FROM trips WHERE user_id = ? AND is_ongoing = 1').get(uid).c,
   };
 
   // --- Chart 1: Income vs Expenses (last 6 months) ---
@@ -60,9 +61,9 @@ router.get('/', (req, res) => {
     const expRow = db
       .prepare(
         `SELECT COALESCE(SUM(amount),0) AS total FROM transactions
-         WHERE type IN ('expense','withdrawal') AND strftime('%Y',date)=? AND strftime('%m',date)=?`
+         WHERE user_id = ? AND type IN ('expense','withdrawal') AND strftime('%Y',date)=? AND strftime('%m',date)=?`
       )
-      .get(String(y), String(m).padStart(2, '0'));
+      .get(uid, String(y), String(m).padStart(2, '0'));
     incomeExpense.push({
       month: `${monthLabel(y, m)} ${String(y).slice(2)}`,
       income: inc ? inc.total_income / 100 : 0,
@@ -71,7 +72,7 @@ router.get('/', (req, res) => {
   }
 
   // --- Chart 2: Balance trend (last 90 days, daily) ---
-  const txns = db.prepare('SELECT amount, type, date FROM transactions').all();
+  const txns = db.prepare('SELECT amount, type, date FROM transactions WHERE user_id = ?').all(uid);
   const initial = settings ? settings.initial_balance : 0;
   const balanceTrend = [];
   const today = new Date(Date.UTC(curY, now.getUTCMonth(), now.getUTCDate()));
@@ -93,16 +94,16 @@ router.get('/', (req, res) => {
   const breakdownRows = db
     .prepare(
       `SELECT category, COALESCE(SUM(amount),0) AS total FROM transactions
-       WHERE type IN ('expense','withdrawal') AND strftime('%Y',date)=? AND strftime('%m',date)=?
+       WHERE user_id = ? AND type IN ('expense','withdrawal') AND strftime('%Y',date)=? AND strftime('%m',date)=?
        GROUP BY category ORDER BY total DESC`
     )
-    .all(String(curY), String(curM).padStart(2, '0'));
+    .all(uid, String(curY), String(curM).padStart(2, '0'));
   const expenseBreakdown = breakdownRows.map((r) => ({ category: r.category, amount: r.total / 100 }));
 
   // --- Recent transactions (last 10) ---
   const recent = db
-    .prepare('SELECT * FROM transactions ORDER BY date DESC, id DESC LIMIT 10')
-    .all()
+    .prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY date DESC, id DESC LIMIT 10')
+    .all(uid)
     .map((r) => ({
       id: r.id,
       amount: r.amount / 100,
@@ -114,8 +115,8 @@ router.get('/', (req, res) => {
 
   // --- Active trips ---
   const activeTrips = db
-    .prepare('SELECT * FROM trips WHERE is_ongoing = 1 ORDER BY start_date DESC')
-    .all()
+    .prepare('SELECT * FROM trips WHERE user_id = ? AND is_ongoing = 1 ORDER BY start_date DESC')
+    .all(uid)
     .map((t) => ({
       id: t.id,
       title: t.title,

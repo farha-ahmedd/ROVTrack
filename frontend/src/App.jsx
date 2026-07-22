@@ -11,7 +11,7 @@ import { ToastProvider } from './components/ui/Toast';
 import OceanScene from './three/OceanScene';
 import LoadingScreen from './pages/LoadingScreen';
 import Login from './pages/Login';
-import Setup from './pages/Setup';
+import Register from './pages/Register';
 import Layout from './components/layout/Layout';
 import Dashboard from './pages/Dashboard';
 import Trips from './pages/Trips';
@@ -20,7 +20,7 @@ import Reports from './pages/Reports';
 import Settings from './pages/Settings';
 
 export default function App() {
-  const { loading, authenticated, needsSetup } = useAuth();
+  const { loading, authenticated } = useAuth();
   const location = useLocation();
 
   if (loading) return <LoadingScreen />;
@@ -34,22 +34,16 @@ export default function App() {
         <Routes location={location} key={location.pathname}>
           {/* Public */}
           <Route
-            path="/setup"
-            element={needsSetup ? <Setup /> : <Navigate to={authenticated ? '/' : '/login'} replace />}
+            path="/register"
+            element={authenticated ? <Navigate to="/" replace /> : <Register />}
           />
           <Route
             path="/login"
-            element={
-              needsSetup ? <Navigate to="/setup" replace />
-                : authenticated ? <Navigate to="/" replace />
-                  : <Login />
-            }
+            element={authenticated ? <Navigate to="/" replace /> : <Login />}
           />
 
           {/* Protected */}
-          {needsSetup ? (
-            <Route path="*" element={<Navigate to="/setup" replace />} />
-          ) : !authenticated ? (
+          {!authenticated ? (
             <Route path="*" element={<Navigate to="/login" replace />} />
           ) : (
             <Route element={<Layout />}>

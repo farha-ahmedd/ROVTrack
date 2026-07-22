@@ -1,7 +1,8 @@
 /**
  * routes/reports.js
  * Full financial summary for PDF/Excel export (trips, monthly income, transactions,
- * expense breakdown, and KPI summary). All money in display dollars.
+ * expense breakdown, and KPI summary) for the authenticated user (req.userId).
+ * All money in display dollars.
  */
 
 const express = require('express');
@@ -15,12 +16,13 @@ const router = express.Router();
 
 /** GET /api/reports/summary */
 router.get('/summary', (req, res) => {
-  recalcMonthlyIncome(db);
-  const settings = db.prepare('SELECT * FROM settings ORDER BY id LIMIT 1').get();
+  const uid = req.userId;
+  recalcMonthlyIncome(db, uid);
+  const settings = db.prepare('SELECT * FROM settings WHERE user_id = ?').get(uid);
 
   const trips = db
-    .prepare('SELECT * FROM trips ORDER BY start_date DESC')
-    .all()
+    .prepare('SELECT * FROM trips WHERE user_id = ? ORDER BY start_date DESC')
+    .all(uid)
     .map((t) => ({
       title: t.title,
       start_date: t.start_date,
@@ -33,8 +35,8 @@ router.get('/summary', (req, res) => {
     }));
 
   const monthly = db
-    .prepare('SELECT * FROM monthly_income ORDER BY year DESC, month DESC')
-    .all()
+    .prepare('SELECT * FROM monthly_income WHERE user_id = ? ORDER BY year DESC, month DESC')
+    .all(uid)
     .map((m) => ({
       year: m.year,
       month: m.month,
@@ -47,8 +49,8 @@ router.get('/summary', (req, res) => {
     }));
 
   const transactions = db
-    .prepare('SELECT * FROM transactions ORDER BY date DESC, id DESC')
-    .all()
+    .prepare('SELECT * FROM transactions WHERE user_id = ? ORDER BY date DESC, id DESC')
+    .all(uid)
     .map((r) => ({
       date: r.date,
       type: r.type,
@@ -60,16 +62,16 @@ router.get('/summary', (req, res) => {
   const expenseBreakdown = db
     .prepare(
       `SELECT category, COALESCE(SUM(amount),0) AS total FROM transactions
-       WHERE type IN ('expense','withdrawal') GROUP BY category ORDER BY total DESC`
+       WHERE user_id = ? AND type IN ('expense','withdrawal') GROUP BY category ORDER BY total DESC`
     )
-    .all()
+    .all(uid)
     .map((r) => ({ category: r.category, amount: r.total / 100 }));
 
   const summary = {
-    current_balance: computeBalance(db) / 100,
-    total_accumulated_income: totalAccumulatedIncome(db) / 100,
-    total_expenses: totalExpenses(db) / 100,
-    net_profit: (totalAccumulatedIncome(db) - totalExpenses(db)) / 100,
+    current_balance: computeBalance(db, uid) / 100,
+    total_accumulated_income: totalAccumulatedIncome(db, uid) / 100,
+    total_expenses: totalExpenses(db, uid) / 100,
+    net_profit: (totalAccumulatedIncome(db, uid) - totalExpenses(db, uid)) / 100,
     trip_count: trips.length,
   };
 

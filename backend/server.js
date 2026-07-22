@@ -9,7 +9,7 @@ const express = require('express');
 const cors = require('cors');
 const cookieParser = require('cookie-parser');
 
-const { ensureSettings } = require('./db/database');
+require('./db/database'); // opens the DB + runs migrations on load
 const { requireAuth } = require('./middleware/auth');
 const logger = require('./utils/logger');
 
@@ -23,9 +23,8 @@ const reportRoutes = require('./routes/reports');
 
 const app = express();
 const PORT = process.env.PORT || 4000;
+const HOST = process.env.HOST || '0.0.0.0'; // bind all interfaces so LAN devices can reach it
 const CLIENT_ORIGIN = process.env.CLIENT_ORIGIN || 'http://localhost:5173';
-
-ensureSettings();
 
 app.use(
   cors({
@@ -61,8 +60,8 @@ app.use((err, req, res, _next) => {
   res.status(500).json({ success: false, error: 'Internal server error' });
 });
 
-app.listen(PORT, () => {
-  logger.info(`ROVTrack API listening on http://localhost:${PORT}`);
+app.listen(PORT, HOST, () => {
+  logger.info(`ROVTrack API listening on http://${HOST}:${PORT} (reachable on your LAN IP)`);
 });
 
 module.exports = app;

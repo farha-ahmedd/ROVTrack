@@ -1,7 +1,9 @@
 /**
  * AuthContext.jsx
- * Tracks auth/setup state for the single-user app. Exposes login, setup,
- * logout, and the booleans the router needs to gate pages.
+ * Tracks auth state for the multi-user app. The web client authenticates with an
+ * httpOnly cookie (set by the backend on register/login), so "am I logged in?"
+ * is answered by calling /auth/me. Exposes register, login, logout, and the
+ * booleans the router needs.
  */
 
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
@@ -12,22 +14,15 @@ const AuthContext = createContext(null);
 export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [authenticated, setAuthenticated] = useState(false);
-  const [needsSetup, setNeedsSetup] = useState(false);
   const [user, setUser] = useState(null);
 
   const refresh = useCallback(async () => {
     try {
-      const status = await unwrap(client.get('/auth/status'));
-      setNeedsSetup(status.needsSetup);
-      setAuthenticated(status.authenticated);
-      if (status.authenticated) {
-        try {
-          setUser(await unwrap(client.get('/auth/me')));
-        } catch {
-          setUser(null);
-        }
-      }
+      const me = await unwrap(client.get('/auth/me'));
+      setUser(me);
+      setAuthenticated(true);
     } catch {
+      setUser(null);
       setAuthenticated(false);
     } finally {
       setLoading(false);
@@ -38,14 +33,16 @@ export function AuthProvider({ children }) {
     refresh();
   }, [refresh]);
 
-  const login = async (username, password) => {
-    await unwrap(client.post('/auth/login', { username, password }));
-    await refresh();
+  const login = async (email, password) => {
+    const data = await unwrap(client.post('/auth/login', { email, password }));
+    setUser(data.user);
+    setAuthenticated(true);
   };
 
-  const setup = async (payload) => {
-    await unwrap(client.post('/auth/setup', payload));
-    await refresh();
+  const register = async (payload) => {
+    const data = await unwrap(client.post('/auth/register', payload));
+    setUser(data.user);
+    setAuthenticated(true);
   };
 
   const logout = async () => {
@@ -57,7 +54,7 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const value = { loading, authenticated, needsSetup, user, login, setup, logout, refresh };
+  const value = { loading, authenticated, user, login, register, logout, refresh };
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 

@@ -1,6 +1,8 @@
 # 🛰️ ROVTrack
 
-> **ROV Pilot Financial Tracker** — a single-user financial management system for an offshore ROV (Remotely Operated Vehicle) pilot, built on top of a living, generative 3D deep-ocean environment.
+> **ROV Pilot Financial Tracker** — a multi-user financial management system for offshore ROV (Remotely Operated Vehicle) pilots, built on top of a living, generative 3D deep-ocean environment.
+
+> 🔐 **Authentication, multi-user accounts, and mobile/production networking are documented in [AUTHENTICATION.md](AUTHENTICATION.md).**
 
 The entire application runs inside a persistent Three.js underwater scene. UI panels float as glassmorphism overlays above an animated ROV that patrols the seafloor, while you track trips, income, and expenses.
 
@@ -14,7 +16,7 @@ The entire application runs inside a persistent Three.js underwater scene. UI pa
 - **Expense & transaction tracking** — categorized expenses, withdrawals, adjustments, and auto-created salary credits.
 - **Dashboard** — KPI cards, income-vs-expense bar chart, balance-trend line chart, and expense-breakdown donut.
 - **Exports** — PDF (jsPDF) and Excel (SheetJS).
-- **Auth** — single-user JWT auth stored in httpOnly cookies.
+- **Auth** — multi-user accounts (register / login by email / logout / password reset), bcrypt-hashed passwords, JWT sessions (httpOnly cookie on web, secure storage on mobile), and full per-user data isolation.
 - **Responsive** — desktop sidebar + mobile bottom navigation.
 
 ---

@@ -1,7 +1,7 @@
 /**
  * routes/settings.js
- * Read/update the single app settings row (currency, symbol, initial balance, timezone).
- * initial_balance is dollars at the boundary, cents in DB.
+ * Read/update the authenticated user's settings row (currency, symbol, initial
+ * balance, timezone). initial_balance is dollars at the boundary, cents in DB.
  */
 
 const express = require('express');
@@ -21,17 +21,28 @@ function toApiSettings(row) {
   };
 }
 
+/** Ensure the user has a settings row (defensive — register creates one). */
+function ensureUserSettings(userId) {
+  let row = db.prepare('SELECT * FROM settings WHERE user_id = ?').get(userId);
+  if (!row) {
+    db.prepare(
+      `INSERT INTO settings (user_id, currency, currency_symbol, initial_balance, timezone)
+       VALUES (?, 'USD', '$', 0, 'UTC')`
+    ).run(userId);
+    row = db.prepare('SELECT * FROM settings WHERE user_id = ?').get(userId);
+  }
+  return row;
+}
+
 /** GET /api/settings */
 router.get('/', (req, res) => {
-  const row = db.prepare('SELECT * FROM settings ORDER BY id LIMIT 1').get();
-  if (!row) return res.status(404).json({ success: false, error: 'Settings not found' });
+  const row = ensureUserSettings(req.userId);
   res.json({ success: true, data: toApiSettings(row) });
 });
 
 /** PUT /api/settings */
 router.put('/', (req, res) => {
-  const row = db.prepare('SELECT * FROM settings ORDER BY id LIMIT 1').get();
-  if (!row) return res.status(404).json({ success: false, error: 'Settings not found' });
+  const row = ensureUserSettings(req.userId);
 
   const { currency, currency_symbol, initial_balance, timezone } = req.body || {};
   const balanceCents =
@@ -42,15 +53,16 @@ router.put('/', (req, res) => {
 
   db.prepare(
     `UPDATE settings SET currency=?, currency_symbol=?, initial_balance=?, timezone=?, updated_at=datetime('now')
-     WHERE id=?`
+     WHERE id=? AND user_id=?`
   ).run(
     currency || row.currency,
     currency_symbol || row.currency_symbol,
     balanceCents,
     timezone || row.timezone,
-    row.id
+    row.id,
+    req.userId
   );
-  logger.info('Settings updated');
+  logger.info('Settings updated for user', req.userId);
   const updated = db.prepare('SELECT * FROM settings WHERE id = ?').get(row.id);
   res.json({ success: true, data: toApiSettings(updated) });
 });

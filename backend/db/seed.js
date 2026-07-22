@@ -1,12 +1,12 @@
 /**
  * seed.js
- * Populates the database with a demo user, settings, trips, and transactions,
- * then recalculates monthly income and auto-credits all fully-past months so the
- * opening balance reflects already-received salaries.
+ * Populates the database with a demo account, its settings, trips, and
+ * transactions, then recalculates monthly income and auto-credits all fully-past
+ * months so the opening balance reflects already-received salaries.
  *
- * Run with:  node db/seed.js   (or  npm run seed  from the repo root)
+ * Run with:  node db/seed.js   (or  npm run seed  from the backend folder)
  *
- * Demo login -> username: pilot   password: password123
+ * Demo login ->  email: demo@rovtrack.com   password: password123
  */
 
 const bcrypt = require('bcryptjs');
@@ -15,6 +15,12 @@ const { recalcMonthlyIncome } = require('../utils/balanceRecalculator');
 const logger = require('../utils/logger');
 
 const DOLLARS = (n) => Math.round(n * 100); // -> cents
+
+const DEMO = {
+  full_name: 'Demo Pilot',
+  email: 'demo@rovtrack.com',
+  password: 'password123',
+};
 
 /** Date helpers (UTC). */
 function todayUTC() {
@@ -36,13 +42,16 @@ function minusWeeks(w) {
 }
 
 function reset() {
+  // ON DELETE CASCADE removes the demo user's rows in child tables.
   db.exec(`
     DELETE FROM transactions;
     DELETE FROM monthly_income;
     DELETE FROM trips;
     DELETE FROM settings;
+    DELETE FROM password_resets;
     DELETE FROM users;
-    DELETE FROM sqlite_sequence WHERE name IN ('transactions','monthly_income','trips','settings','users');
+    DELETE FROM sqlite_sequence WHERE name IN
+      ('transactions','monthly_income','trips','settings','users','password_resets');
   `);
 }
 
@@ -50,63 +59,35 @@ function seed() {
   logger.info('Seeding ROVTrack database...');
   reset();
 
-  // --- User ---
-  const hash = bcrypt.hashSync('password123', 12);
-  db.prepare('INSERT INTO users (username, password_hash) VALUES (?, ?)').run('pilot', hash);
+  // --- Demo user ---
+  const hash = bcrypt.hashSync(DEMO.password, 12);
+  const userId = db
+    .prepare('INSERT INTO users (full_name, email, password_hash) VALUES (?, ?, ?)')
+    .run(DEMO.full_name, DEMO.email, hash).lastInsertRowid;
 
   // --- Settings ---
   db.prepare(
-    `INSERT INTO settings (currency, currency_symbol, initial_balance, timezone)
-     VALUES ('USD', '$', ?, 'UTC')`
-  ).run(DOLLARS(5000));
+    `INSERT INTO settings (user_id, currency, currency_symbol, initial_balance, timezone)
+     VALUES (?, 'USD', '$', ?, 'UTC')`
+  ).run(userId, DOLLARS(5000));
 
   // --- Trips ---
   const insertTrip = db.prepare(
-    `INSERT INTO trips (title, start_date, end_date, is_ongoing, daily_rate, allowance, currency, notes)
-     VALUES (@title, @start_date, @end_date, @is_ongoing, @daily_rate, @allowance, 'USD', @notes)`
+    `INSERT INTO trips (user_id, title, start_date, end_date, is_ongoing, daily_rate, allowance, currency, notes)
+     VALUES (@user_id, @title, @start_date, @end_date, @is_ongoing, @daily_rate, @allowance, 'USD', @notes)`
   );
-
-  insertTrip.run({
-    title: 'Petrobras Deep Survey — Brazil',
-    start_date: minusMonths(4),
-    end_date: minusMonths(2),
-    is_ongoing: 0,
-    daily_rate: DOLLARS(520),
-    allowance: DOLLARS(1200),
-    notes: 'Deepwater pre-salt survey campaign.',
-  });
-  insertTrip.run({
-    title: 'Shell Inspection — North Sea',
-    start_date: minusMonths(3),
-    end_date: minusWeeks(6),
-    is_ongoing: 0,
-    daily_rate: DOLLARS(480),
-    allowance: DOLLARS(800),
-    notes: 'Subsea asset integrity inspection.',
-  });
-  insertTrip.run({
-    title: 'TotalEnergies Pipeline — Angola',
-    start_date: minusWeeks(7),
-    end_date: minusWeeks(2),
-    is_ongoing: 0,
-    daily_rate: DOLLARS(550),
-    allowance: DOLLARS(1500),
-    notes: 'Pipeline route survey and as-built.',
-  });
-  insertTrip.run({
-    title: 'Aramco Subsea Ops — Saudi Arabia',
-    start_date: minusDays(12),
-    end_date: null,
-    is_ongoing: 1,
-    daily_rate: DOLLARS(600),
-    allowance: DOLLARS(0),
-    notes: 'Ongoing subsea operations support.',
-  });
+  const trips = [
+    { title: 'Petrobras Deep Survey — Brazil', start_date: minusMonths(4), end_date: minusMonths(2), is_ongoing: 0, daily_rate: DOLLARS(520), allowance: DOLLARS(1200), notes: 'Deepwater pre-salt survey campaign.' },
+    { title: 'Shell Inspection — North Sea', start_date: minusMonths(3), end_date: minusWeeks(6), is_ongoing: 0, daily_rate: DOLLARS(480), allowance: DOLLARS(800), notes: 'Subsea asset integrity inspection.' },
+    { title: 'TotalEnergies Pipeline — Angola', start_date: minusWeeks(7), end_date: minusWeeks(2), is_ongoing: 0, daily_rate: DOLLARS(550), allowance: DOLLARS(1500), notes: 'Pipeline route survey and as-built.' },
+    { title: 'Aramco Subsea Ops — Saudi Arabia', start_date: minusDays(12), end_date: null, is_ongoing: 1, daily_rate: DOLLARS(600), allowance: DOLLARS(0), notes: 'Ongoing subsea operations support.' },
+  ];
+  for (const t of trips) insertTrip.run({ ...t, user_id: userId });
 
   // --- Transactions (expenses / withdrawals) ---
   const insertTxn = db.prepare(
-    `INSERT INTO transactions (amount, type, category, description, date)
-     VALUES (@amount, @type, @category, @description, @date)`
+    `INSERT INTO transactions (user_id, amount, type, category, description, date)
+     VALUES (@user_id, @amount, @type, @category, @description, @date)`
   );
   const expenses = [
     ['Travel', 850, 'expense', 'Flights to Brazil', minusMonths(4)],
@@ -123,17 +104,17 @@ function seed() {
     ['Miscellaneous', 75, 'expense', 'Miscellaneous offshore supplies', minusDays(5)],
   ];
   for (const [category, amount, type, description, date] of expenses) {
-    insertTxn.run({ amount: DOLLARS(amount), type, category, description, date });
+    insertTxn.run({ user_id: userId, amount: DOLLARS(amount), type, category, description, date });
   }
 
   // --- Recalculate monthly income from trips ---
-  recalcMonthlyIncome(db);
+  recalcMonthlyIncome(db, userId);
 
   // --- Auto-credit all fully-past months (payday has passed) ---
   const now = new Date();
   const curY = now.getUTCFullYear();
   const curM = now.getUTCMonth() + 1;
-  const months = db.prepare('SELECT * FROM monthly_income ORDER BY year, month').all();
+  const months = db.prepare('SELECT * FROM monthly_income WHERE user_id = ? ORDER BY year, month').all(userId);
   for (const m of months) {
     const payable = m.year < curY || (m.year === curY && m.month < curM);
     if (payable && m.total_income > 0 && !m.is_credited) {
@@ -144,17 +125,18 @@ function seed() {
         month: 'long', timeZone: 'UTC',
       });
       insertTxn.run({
+        user_id: userId,
         amount: m.total_income,
         type: 'income_credit',
         category: 'Salary',
         description: `${monthName} ${m.year} salary`,
         date: payDate,
       });
-      db.prepare('UPDATE monthly_income SET is_credited = 1, credited_at = datetime(\'now\') WHERE id = ?').run(m.id);
+      db.prepare("UPDATE monthly_income SET is_credited = 1, credited_at = datetime('now') WHERE id = ?").run(m.id);
     }
   }
 
-  logger.info('Seed complete. Login -> username: pilot  password: password123');
+  logger.info(`Seed complete. Login ->  email: ${DEMO.email}   password: ${DEMO.password}`);
 }
 
 seed();

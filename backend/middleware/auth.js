@@ -9,6 +9,12 @@ const logger = require('../utils/logger');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-insecure-secret-change-me';
 
+if (process.env.NODE_ENV === 'production' && JWT_SECRET === 'dev-insecure-secret-change-me') {
+  // Fail loudly rather than sign tokens with a public default secret in prod.
+  logger.error('FATAL: JWT_SECRET is not set in production. Set a strong secret in the environment.');
+  process.exit(1);
+}
+
 function requireAuth(req, res, next) {
   let token = req.cookies && req.cookies.token;
   if (!token) {

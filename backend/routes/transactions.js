@@ -1,8 +1,9 @@
 /**
  * routes/transactions.js
- * CRUD for financial transactions with optional filters (month/year/type/category).
- * Money is dollars at the boundary, cents in DB. Balance is computed live, so no
- * stored balance needs updating — but deletes/edits naturally change the live total.
+ * CRUD for financial transactions, scoped to the authenticated user (req.userId),
+ * with optional filters (month/year/type/category). Money is dollars at the
+ * boundary, cents in DB. Balance is computed live, so no stored balance needs
+ * updating — but deletes/edits naturally change the live total.
  */
 
 const express = require('express');
@@ -55,8 +56,8 @@ function parseTxnBody(body) {
 /** GET /api/transactions?month=&year=&type=&category= */
 router.get('/', (req, res) => {
   const { month, year, type, category } = req.query;
-  const clauses = [];
-  const params = {};
+  const clauses = ['user_id = @user_id'];
+  const params = { user_id: req.userId };
   if (year) {
     clauses.push("strftime('%Y', date) = @year");
     params.year = String(year);
@@ -73,14 +74,14 @@ router.get('/', (req, res) => {
     clauses.push('category = @category');
     params.category = category;
   }
-  const where = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
+  const where = `WHERE ${clauses.join(' AND ')}`;
   const rows = db
     .prepare(`SELECT * FROM transactions ${where} ORDER BY date DESC, id DESC`)
     .all(params);
   res.json({ success: true, data: rows.map(toApiTxn) });
 });
 
-/** GET /api/transactions/categories — list of allowed expense categories. */
+/** GET /api/transactions/categories — list of allowed categories. */
 router.get('/categories', (req, res) => {
   res.json({ success: true, data: CATEGORIES });
 });
@@ -89,12 +90,19 @@ router.get('/categories', (req, res) => {
 router.post('/', (req, res) => {
   const parsed = parseTxnBody(req.body);
   if (parsed.error) return res.status(400).json({ success: false, error: parsed.error });
+  // If a trip is linked, make sure it belongs to this user.
+  if (parsed.value.linked_trip_id) {
+    const trip = db
+      .prepare('SELECT id FROM trips WHERE id = ? AND user_id = ?')
+      .get(parsed.value.linked_trip_id, req.userId);
+    if (!trip) return res.status(400).json({ success: false, error: 'Linked trip not found' });
+  }
   const result = db
     .prepare(
-      `INSERT INTO transactions (amount, type, category, description, date, linked_trip_id)
-       VALUES (@amount, @type, @category, @description, @date, @linked_trip_id)`
+      `INSERT INTO transactions (user_id, amount, type, category, description, date, linked_trip_id)
+       VALUES (@user_id, @amount, @type, @category, @description, @date, @linked_trip_id)`
     )
-    .run(parsed.value);
+    .run({ ...parsed.value, user_id: req.userId });
   const row = db.prepare('SELECT * FROM transactions WHERE id = ?').get(result.lastInsertRowid);
   logger.info('Transaction created:', parsed.value.type, parsed.value.category);
   res.json({ success: true, data: toApiTxn(row) });
@@ -102,23 +110,28 @@ router.post('/', (req, res) => {
 
 /** PUT /api/transactions/:id */
 router.put('/:id', (req, res) => {
-  const existing = db.prepare('SELECT * FROM transactions WHERE id = ?').get(req.params.id);
+  const existing = db
+    .prepare('SELECT * FROM transactions WHERE id = ? AND user_id = ?')
+    .get(req.params.id, req.userId);
   if (!existing) return res.status(404).json({ success: false, error: 'Transaction not found' });
   const parsed = parseTxnBody(req.body);
   if (parsed.error) return res.status(400).json({ success: false, error: parsed.error });
   db.prepare(
     `UPDATE transactions SET amount=@amount, type=@type, category=@category, description=@description,
-       date=@date, linked_trip_id=@linked_trip_id, updated_at=datetime('now') WHERE id=@id`
-  ).run({ ...parsed.value, id: existing.id });
+       date=@date, linked_trip_id=@linked_trip_id, updated_at=datetime('now')
+     WHERE id=@id AND user_id=@user_id`
+  ).run({ ...parsed.value, id: existing.id, user_id: req.userId });
   const row = db.prepare('SELECT * FROM transactions WHERE id = ?').get(existing.id);
   res.json({ success: true, data: toApiTxn(row) });
 });
 
 /** DELETE /api/transactions/:id */
 router.delete('/:id', (req, res) => {
-  const existing = db.prepare('SELECT * FROM transactions WHERE id = ?').get(req.params.id);
+  const existing = db
+    .prepare('SELECT * FROM transactions WHERE id = ? AND user_id = ?')
+    .get(req.params.id, req.userId);
   if (!existing) return res.status(404).json({ success: false, error: 'Transaction not found' });
-  db.prepare('DELETE FROM transactions WHERE id = ?').run(existing.id);
+  db.prepare('DELETE FROM transactions WHERE id = ? AND user_id = ?').run(existing.id, req.userId);
   res.json({ success: true, data: { id: existing.id } });
 });
 

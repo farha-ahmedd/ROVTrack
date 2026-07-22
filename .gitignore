@@ -53,3 +53,6 @@ mobile_app/android/**/*.keystore
 mobile_app/android/**/*.jks
 mobile_app/ios/Flutter/Generated.xcconfig
 mobile_app/ios/Pods/
+
+# Flutter iOS ephemeral (generated)
+mobile_app/ios/Flutter/ephemeral/

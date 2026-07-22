@@ -61,7 +61,7 @@ export default function Sidebar({ balance, symbol = '$' }) {
       </div>
 
       <button onClick={logout} className="mt-3 flex items-center gap-2 px-3 py-2 text-xs text-status-neutral hover:text-status-loss">
-        <LogOut size={14} /> Sign out{user ? ` (${user.username})` : ''}
+        <LogOut size={14} /> Sign out{user ? ` (${user.full_name || user.email})` : ''}
       </button>
     </aside>
   );

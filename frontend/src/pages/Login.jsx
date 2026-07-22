@@ -1,16 +1,17 @@
 /**
  * Login.jsx
- * Standard single-user login over the ocean scene.
+ * Email/password sign-in over the ocean scene, with a link to registration.
  */
 
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import Spinner from '../components/ui/Spinner';
 
 export default function Login() {
   const { login } = useAuth();
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -20,7 +21,7 @@ export default function Login() {
     setError('');
     setBusy(true);
     try {
-      await login(username, password);
+      await login(email.trim(), password);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -43,10 +44,16 @@ export default function Login() {
           </span>
           <h1 className="font-heading text-2xl font-semibold text-slate-100">ROVTrack</h1>
         </div>
-        <p className="mb-6 text-xs text-status-neutral">Submarine control room access — pilot sign-in.</p>
+        <p className="mb-6 text-xs text-status-neutral">Submarine control room access — sign in.</p>
 
-        <label className="label-text mb-1 block">Username</label>
-        <input className="input-field mb-4" value={username} onChange={(e) => setUsername(e.target.value)} autoFocus />
+        <label className="label-text mb-1 block">Email</label>
+        <input
+          type="email"
+          className="input-field mb-4"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          autoFocus
+        />
 
         <label className="label-text mb-1 block">Password</label>
         <input
@@ -61,6 +68,13 @@ export default function Login() {
         <button type="submit" disabled={busy} className="btn-primary w-full">
           {busy ? <Spinner size={16} /> : 'Dive in'}
         </button>
+
+        <p className="mt-4 text-center text-xs text-status-neutral">
+          No account?{' '}
+          <Link to="/register" className="text-sonar-cyan hover:underline">
+            Create one
+          </Link>
+        </p>
       </motion.form>
     </div>
   );
