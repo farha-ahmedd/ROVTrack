@@ -150,7 +150,9 @@ class FinanceCalculator {
             t.type == TransactionType.withdrawal)
         .fold<double>(0.0, (double s, FinanceTransaction t) => s + t.amount.abs());
 
-    final double balance = settings.initialBalance +
+    final double initialUsd = CurrencyRates.toUsd(
+        settings.initialBalance, settings.initialBalanceCurrency);
+    final double balance = initialUsd +
         transactions.fold<double>(
             0.0, (double s, FinanceTransaction t) => s + t.signedAmount);
 
@@ -213,8 +215,9 @@ class FinanceCalculator {
     final DateTime today = _dateOnly(now ?? DateTime.now());
     final DateTime start = today.subtract(Duration(days: days - 1));
 
-    // Opening balance = initial + everything strictly before the window.
-    double running = settings.initialBalance +
+    // Opening balance = initial (converted to USD) + everything before window.
+    double running = CurrencyRates.toUsd(
+            settings.initialBalance, settings.initialBalanceCurrency) +
         txns
             .where((FinanceTransaction t) => _dateOnly(t.date).isBefore(start))
             .fold<double>(0.0, (double s, FinanceTransaction t) => s + t.signedAmount);

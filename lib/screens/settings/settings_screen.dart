@@ -11,7 +11,6 @@ import '../../providers/auth_provider.dart';
 import '../../providers/finance_provider.dart';
 import '../../services/supabase_service.dart';
 import '../../theme/app_theme.dart';
-import '../../utils/currency_rates.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/feedback.dart';
 import '../../widgets/profile_avatar.dart';
@@ -123,30 +122,57 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Future<void> _editInitialBalance(BuildContext context, AppSettings st) async {
-    // Shown/entered in the display currency; stored canonically in USD.
-    final double shown = CurrencyRates.fromUsd(st.initialBalance, st.baseCurrency);
+    // Stored and shown as-entered in the chosen currency (no conversion).
     final TextEditingController controller = TextEditingController(
-        text: st.initialBalance == 0 ? '' : _trimZeros(shown));
-    final double? result = await showDialog<double>(
+        text: st.initialBalance == 0 ? '' : _trimZeros(st.initialBalance));
+    String currency = st.initialBalanceCurrency;
+
+    final _BalanceResult? result = await showDialog<_BalanceResult>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         title: const Text('Starting balance'),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          inputFormatters: <TextInputFormatter>[
-            FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d{0,2}')),
-          ],
-          decoration: InputDecoration(labelText: 'Amount (${st.baseCurrency})'),
+        content: StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setLocal) => Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Expanded(
+                flex: 2,
+                child: TextField(
+                  controller: controller,
+                  autofocus: true,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  inputFormatters: <TextInputFormatter>[
+                    FilteringTextInputFormatter.allow(
+                        RegExp(r'^-?\d*\.?\d{0,2}')),
+                  ],
+                  decoration: const InputDecoration(labelText: 'Amount'),
+                ),
+              ),
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: currency,
+                  isExpanded: true,
+                  decoration: const InputDecoration(labelText: 'Currency'),
+                  items: kSupportedCurrencies
+                      .map((String c) =>
+                          DropdownMenuItem<String>(value: c, child: Text(c)))
+                      .toList(),
+                  onChanged: (String? v) =>
+                      setLocal(() => currency = v ?? currency),
+                ),
+              ),
+            ],
+          ),
         ),
         actions: <Widget>[
           TextButton(
               onPressed: () => Navigator.of(ctx).pop(),
               child: const Text('Cancel')),
           FilledButton(
-            onPressed: () => Navigator.of(ctx)
-                .pop(double.tryParse(controller.text.trim()) ?? 0),
+            onPressed: () => Navigator.of(ctx).pop(_BalanceResult(
+                double.tryParse(controller.text.trim()) ?? 0, currency)),
             child: const Text('Save'),
           ),
         ],
@@ -154,8 +180,13 @@ class SettingsScreen extends StatelessWidget {
     );
     controller.dispose();
     if (result != null && context.mounted) {
-      final double usd = CurrencyRates.toUsd(result, st.baseCurrency);
-      await _saveSettings(context, st.copyWith(initialBalance: usd));
+      await _saveSettings(
+        context,
+        st.copyWith(
+          initialBalance: result.amount,
+          initialBalanceCurrency: result.currency,
+        ),
+      );
     }
   }
 
@@ -233,8 +264,8 @@ class SettingsScreen extends StatelessWidget {
                 ListTile(
                   leading: const Icon(Icons.account_balance_outlined),
                   title: const Text('Starting balance'),
-                  subtitle: Text(
-                      Formatters.display(st.initialBalance, st.baseCurrency)),
+                  subtitle: Text(Formatters.money(
+                      st.initialBalance, st.initialBalanceCurrency)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _editInitialBalance(context, st),
                 ),
@@ -352,6 +383,13 @@ class _ProfileHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Result of the starting-balance dialog: an amount and its currency.
+class _BalanceResult {
+  const _BalanceResult(this.amount, this.currency);
+  final double amount;
+  final String currency;
 }
 
 class _SectionLabel extends StatelessWidget {
