@@ -6,6 +6,7 @@ import '../../providers/finance_provider.dart';
 import '../../providers/trip_provider.dart';
 import '../../providers/view_status.dart';
 import '../../services/supabase_service.dart';
+import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/feedback.dart';
@@ -132,67 +133,114 @@ class _TripCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
-    final String dateRange = trip.isOngoing
-        ? '${Formatters.date(trip.startDate)} → Ongoing'
-        : '${Formatters.date(trip.startDate)} → ${Formatters.date(trip.endDate!)}';
+    final TripStatus status = trip.status;
+    final (Color accent, String label) = switch (status) {
+      TripStatus.future => (AppColors.statusPending, 'Future'),
+      TripStatus.ongoing => (AppColors.sonarPulse, 'Ongoing'),
+      TripStatus.completed => (AppColors.statusNeutral, 'Completed'),
+    };
+    final String dateRange = switch (status) {
+      TripStatus.future => 'Starts ${Formatters.date(trip.startDate)}',
+      TripStatus.ongoing => '${Formatters.date(trip.startDate)} → now',
+      TripStatus.completed =>
+        '${Formatters.date(trip.startDate)} → ${Formatters.date(trip.endDate!)}',
+    };
 
-    return Card(
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.oceanDeep.withValues(alpha: 0.72),
+        borderRadius: BorderRadius.circular(AppSpacing.radius),
+        border: Border.all(color: accent.withValues(alpha: 0.35)),
+      ),
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onEdit,
-        borderRadius: BorderRadius.circular(AppSpacing.radius),
-        child: Padding(
-          padding: const EdgeInsets.all(AppSpacing.md),
+        child: IntrinsicHeight(
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              Container(width: 5, color: accent),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      trip.vessel,
-                      style: theme.textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w600),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (_subtitle(trip).isNotEmpty)
-                      Text(
-                        _subtitle(trip),
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                child: Padding(
+                  padding: const EdgeInsets.all(AppSpacing.md),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      _IconBox(accent: accent),
+                      const SizedBox(width: AppSpacing.md),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Row(
+                              children: <Widget>[
+                                Expanded(
+                                  child: Text(
+                                    trip.vessel,
+                                    style: theme.textTheme.titleMedium
+                                        ?.copyWith(fontWeight: FontWeight.w700),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                _StatusPill(label: label, accent: accent),
+                              ],
+                            ),
+                            if (_subtitle(trip).isNotEmpty) ...<Widget>[
+                              const SizedBox(height: 2),
+                              Text(
+                                _subtitle(trip),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                            const SizedBox(height: AppSpacing.sm),
+                            Row(
+                              children: <Widget>[
+                                Icon(Icons.calendar_today_outlined,
+                                    size: 14,
+                                    color: theme.colorScheme.onSurfaceVariant),
+                                const SizedBox(width: 6),
+                                Text(dateRange,
+                                    style: theme.textTheme.bodyMedium),
+                              ],
+                            ),
+                            const SizedBox(height: AppSpacing.sm),
+                            Wrap(
+                              spacing: AppSpacing.sm,
+                              runSpacing: AppSpacing.xs,
+                              children: <Widget>[
+                                _StatChip(
+                                  icon: Icons.event_available_outlined,
+                                  label:
+                                      '${trip.days} day${trip.days == 1 ? '' : 's'}',
+                                ),
+                                _StatChip(
+                                  icon: Icons.payments_outlined,
+                                  label: Formatters.money(
+                                      trip.income, trip.currency),
+                                  accent: AppColors.sonarCyan,
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                    const SizedBox(height: AppSpacing.sm),
-                    Text(dateRange, style: theme.textTheme.bodyMedium),
-                    const SizedBox(height: AppSpacing.xs),
-                    Wrap(
-                      spacing: AppSpacing.sm,
-                      runSpacing: AppSpacing.xs,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[
-                        _Chip(
-                          icon: Icons.event_available_outlined,
-                          label:
-                              '${trip.days} day${trip.days == 1 ? '' : 's'}',
-                        ),
-                        _Chip(
-                          icon: Icons.payments_outlined,
-                          label: Formatters.money(trip.income, trip.currency),
-                        ),
-                      ],
-                    ),
-                  ],
+                      PopupMenuButton<String>(
+                        onSelected: (String v) =>
+                            v == 'edit' ? onEdit() : onDelete(),
+                        itemBuilder: (_) => const <PopupMenuEntry<String>>[
+                          PopupMenuItem<String>(
+                              value: 'edit', child: Text('Edit')),
+                          PopupMenuItem<String>(
+                              value: 'delete', child: Text('Delete')),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              PopupMenuButton<String>(
-                onSelected: (String v) => v == 'edit' ? onEdit() : onDelete(),
-                itemBuilder: (_) => const <PopupMenuEntry<String>>[
-                  PopupMenuItem<String>(value: 'edit', child: Text('Edit')),
-                  PopupMenuItem<String>(value: 'delete', child: Text('Delete')),
-                ],
               ),
             ],
           ),
@@ -202,27 +250,87 @@ class _TripCard extends StatelessWidget {
   }
 }
 
-class _Chip extends StatelessWidget {
-  const _Chip({required this.icon, required this.label});
+class _IconBox extends StatelessWidget {
+  const _IconBox({required this.accent});
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 50,
+      height: 50,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            accent.withValues(alpha: 0.28),
+            accent.withValues(alpha: 0.08),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: accent.withValues(alpha: 0.4)),
+      ),
+      child: Icon(Icons.directions_boat_rounded, color: accent, size: 26),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  const _StatusPill({required this.label, required this.accent});
+  final String label;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent.withValues(alpha: 0.5)),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: accent,
+              fontWeight: FontWeight.w700,
+            ),
+      ),
+    );
+  }
+}
+
+class _StatChip extends StatelessWidget {
+  const _StatChip({required this.icon, required this.label, this.accent});
 
   final IconData icon;
   final String label;
+  final Color? accent;
 
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final Color c = accent ?? theme.colorScheme.onSurfaceVariant;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
-        color: theme.colorScheme.surfaceContainerHighest,
+        color: (accent ?? theme.colorScheme.surfaceContainerHighest)
+            .withValues(alpha: accent != null ? 0.14 : 0.6),
         borderRadius: BorderRadius.circular(999),
+        border: accent != null
+            ? Border.all(color: accent!.withValues(alpha: 0.4))
+            : null,
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          Icon(icon, size: 15, color: theme.colorScheme.onSurfaceVariant),
+          Icon(icon, size: 15, color: c),
           const SizedBox(width: 6),
-          Text(label, style: theme.textTheme.labelMedium),
+          Text(label,
+              style: theme.textTheme.labelMedium?.copyWith(
+                  color: accent != null ? c : null,
+                  fontWeight: accent != null ? FontWeight.w700 : null)),
         ],
       ),
     );

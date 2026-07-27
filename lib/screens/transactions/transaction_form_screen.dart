@@ -6,6 +6,7 @@ import '../../models/finance_transaction.dart';
 import '../../providers/finance_provider.dart';
 import '../../services/supabase_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/currency_rates.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/feedback.dart';
 
@@ -32,6 +33,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   late String _category;
   late DateTime _date;
   bool _saving = false;
+  late String _initialSignature;
 
   static const List<TransactionType> _selectableTypes = <TransactionType>[
     TransactionType.expense,
@@ -39,12 +41,18 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     TransactionType.adjustment,
   ];
 
+  late final String _baseCurrency;
+
   @override
   void initState() {
     super.initState();
+    _baseCurrency = context.read<FinanceProvider>().settings.baseCurrency;
     final FinanceTransaction? t = widget.transaction;
+    // Stored amounts are USD; show them in the user's display currency.
     _amount = TextEditingController(
-        text: t == null ? '' : _trimZeros(t.amount));
+        text: t == null
+            ? ''
+            : _trimZeros(CurrencyRates.fromUsd(t.amount, _baseCurrency)));
     _description = TextEditingController(text: t?.description ?? '');
     _type = t?.type ?? TransactionType.expense;
     if (_type == TransactionType.incomeCredit) {
@@ -56,6 +64,35 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     _adjustmentCategory =
         TextEditingController(text: t?.category ?? 'Adjustment');
     _date = t?.date ?? DateTime.now();
+    _initialSignature = _signature();
+  }
+
+  String _signature() => <String>[
+        _amount.text.trim(),
+        _type.name,
+        _category,
+        _adjustmentCategory.text.trim(),
+        _description.text.trim(),
+        _date.toIso8601String(),
+      ].join('~');
+
+  bool _isChanged() => _signature() != _initialSignature;
+
+  Future<void> _onPop(bool didPop) async {
+    if (didPop || _saving) return;
+    if (!_isChanged()) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    final String? choice = await saveOrDiscardDialog(context,
+        title: 'Save entry?',
+        message: 'Do you want to save this entry or discard it?');
+    if (!mounted) return;
+    if (choice == 'discard') {
+      Navigator.of(context).pop();
+    } else if (choice == 'save') {
+      await _save();
+    }
   }
 
   @override
@@ -81,7 +118,9 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
     FocusScope.of(context).unfocus();
     setState(() => _saving = true);
 
-    final double amount = double.parse(_amount.text.trim());
+    // Input is in the display currency; store canonically in USD.
+    final double amount =
+        CurrencyRates.toUsd(double.parse(_amount.text.trim()), _baseCurrency);
     final String category = _type == TransactionType.adjustment
         ? (_adjustmentCategory.text.trim().isEmpty
             ? 'Adjustment'
@@ -125,10 +164,13 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
   @override
   Widget build(BuildContext context) {
     final bool isAdjustment = _type == TransactionType.adjustment;
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.isEditing ? 'Edit entry' : 'Add entry'),
-      ),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) => _onPop(didPop),
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.isEditing ? 'Edit entry' : 'Add entry'),
+        ),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -162,7 +204,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
                           RegExp(r'^-?\d*\.?\d{0,2}')),
                     ],
                     decoration: InputDecoration(
-                      labelText: 'Amount',
+                      labelText: 'Amount ($_baseCurrency)',
                       helperText: isAdjustment
                           ? 'Use a minus sign for a negative correction'
                           : null,
@@ -242,6 +284,7 @@ class _TransactionFormScreenState extends State<TransactionFormScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }

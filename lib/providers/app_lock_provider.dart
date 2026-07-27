@@ -47,8 +47,16 @@ class AppLockProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// When true, backgrounding won't re-lock the app. Used for in-app system
+  /// flows (e.g. the image picker) that briefly send the app to the background.
+  bool _ignoreNextBackground = false;
+
+  void suppressLockForPicker() => _ignoreNextBackground = true;
+  void resumeLockAfterPicker() => _ignoreNextBackground = false;
+
   /// Re-locks the app (e.g. when it returns from the background).
   void lock() {
+    if (_ignoreNextBackground) return;
     if (_enabled && !_locked) {
       _locked = true;
       notifyListeners();

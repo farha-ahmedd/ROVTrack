@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../../models/certificate.dart';
 import '../../models/finance_transaction.dart';
-import '../../models/trip.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/certificate_provider.dart';
 import '../../providers/finance_provider.dart';
@@ -12,10 +11,12 @@ import '../../providers/trip_provider.dart';
 import '../../providers/view_status.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/currency_rates.dart';
 import '../../utils/formatters.dart';
 import '../../utils/income_calculator.dart';
 import '../../widgets/certificate_status_badge.dart';
 import '../../widgets/ocean/ocean_background.dart';
+import '../../widgets/profile_avatar.dart';
 import '../../widgets/state_views.dart';
 import '../certificates/certificate_form_screen.dart';
 import 'dashboard_charts.dart';
@@ -40,7 +41,10 @@ class DashboardScreen extends StatelessWidget {
     return Scaffold(
       backgroundColor: Colors.transparent,
       extendBodyBehindAppBar: true,
-      appBar: AppBar(title: const Text('Dashboard')),
+      appBar: AppBar(
+        title: const Text('Dashboard'),
+        backgroundColor: AppColors.oceanVoid.withValues(alpha: 0.86),
+      ),
       body: Stack(
         children: <Widget>[
           Positioned.fill(
@@ -89,8 +93,6 @@ class DashboardScreen extends StatelessWidget {
     final MonthlyMap incomeMap = finance.incomeByMonth();
     final MonthlyMap expenseMap = finance.expensesByMonth();
     final Map<String, double> breakdown = finance.expenseBreakdownThisMonth();
-    final List<Trip> activeTrips =
-        trips.trips.where((Trip t) => t.isOngoing).toList();
     final List<FinanceTransaction> recent = finance.recent(limit: 10);
 
     return ListView(
@@ -101,15 +103,42 @@ class DashboardScreen extends StatelessWidget {
         AppSpacing.md,
       ),
       children: <Widget>[
-        Text('Ahoy 🏴‍☠️',
-            style: Theme.of(context)
-                .textTheme
-                .headlineMedium
-                ?.copyWith(fontWeight: FontWeight.bold)),
-        if (context.watch<AuthProvider>().email != null)
-          Text(context.watch<AuthProvider>().email!,
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(AppSpacing.md),
+          decoration: BoxDecoration(
+            color: AppColors.oceanDeep.withValues(alpha: 0.78),
+            borderRadius: BorderRadius.circular(AppSpacing.radius),
+            border: Border.all(color: AppColors.oceanBorder),
+          ),
+          child: Row(
+            children: <Widget>[
+              ProfileAvatar(
+                  avatar: context.watch<FinanceProvider>().settings.avatar,
+                  radius: 28),
+              const SizedBox(width: AppSpacing.md),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text('Ahoy 🏴‍☠️',
+                        style: Theme.of(context)
+                            .textTheme
+                            .headlineSmall
+                            ?.copyWith(fontWeight: FontWeight.bold)),
+                    if (context.watch<AuthProvider>().email != null)
+                      Text(context.watch<AuthProvider>().email!,
+                          style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                              color:
+                                  Theme.of(context).colorScheme.onSurfaceVariant),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
         const SizedBox(height: AppSpacing.md),
 
         if (finance.needsSetup) _SetupHint(),
@@ -118,23 +147,31 @@ class DashboardScreen extends StatelessWidget {
         _KpiGrid(summary: s, currency: cur),
         const SizedBox(height: AppSpacing.lg),
 
-        // Charts
+        // Charts (values converted from USD to the display currency)
         ChartCard(
           title: 'Income vs Expenses · last 6 months',
           child: IncomeExpenseBarChart(
             months: months,
             income: months
-                .map((DateTime m) => incomeMap[m] ?? 0)
+                .map((DateTime m) =>
+                    CurrencyRates.fromUsd(incomeMap[m] ?? 0, cur))
                 .toList(growable: false),
             expenses: months
-                .map((DateTime m) => expenseMap[m] ?? 0)
+                .map((DateTime m) =>
+                    CurrencyRates.fromUsd(expenseMap[m] ?? 0, cur))
                 .toList(growable: false),
           ),
         ),
         const SizedBox(height: AppSpacing.md),
         ChartCard(
           title: 'Balance trend · last 90 days',
-          child: BalanceLineChart(points: finance.balanceSeries()),
+          child: BalanceLineChart(
+            points: finance
+                .balanceSeries()
+                .map((MapEntry<DateTime, double> e) => MapEntry<DateTime, double>(
+                    e.key, CurrencyRates.fromUsd(e.value, cur)))
+                .toList(),
+          ),
         ),
         if (breakdown.isNotEmpty) ...<Widget>[
           const SizedBox(height: AppSpacing.md),
@@ -151,18 +188,16 @@ class DashboardScreen extends StatelessWidget {
         if (recent.isEmpty)
           const _MutedCard(text: 'No transactions yet.')
         else
-          ...recent.map((FinanceTransaction t) =>
-              _MiniTransaction(txn: t, currency: cur)),
-        const SizedBox(height: AppSpacing.lg),
-
-        // Active trips
-        const _SectionHeader(title: 'Active trips'),
-        const SizedBox(height: AppSpacing.sm),
-        if (activeTrips.isEmpty)
-          const _MutedCard(text: 'No ongoing trips right now.')
-        else
-          ...activeTrips
-              .map((Trip t) => _ActiveTripTile(trip: t, currency: cur)),
+          _Panel(
+            child: Column(
+              children: <Widget>[
+                for (int i = 0; i < recent.length; i++) ...<Widget>[
+                  if (i > 0) const Divider(height: 1),
+                  _MiniTransaction(txn: recent[i], currency: cur),
+                ],
+              ],
+            ),
+          ),
         const SizedBox(height: AppSpacing.lg),
 
         // Certificates needing attention
@@ -174,7 +209,6 @@ class DashboardScreen extends StatelessWidget {
       ],
     );
   }
-
 }
 
 class _KpiGrid extends StatelessWidget {
@@ -186,17 +220,18 @@ class _KpiGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final List<_Kpi> kpis = <_Kpi>[
-      _Kpi('Current Balance', Formatters.money(summary.currentBalance, currency),
+      _Kpi('Current Balance',
+          Formatters.display(summary.currentBalance, currency),
           Icons.account_balance_wallet_outlined, highlight: true),
-      _Kpi('This Month', Formatters.money(summary.thisMonthEarnings, currency),
+      _Kpi('This Month', Formatters.display(summary.thisMonthEarnings, currency),
           Icons.trending_up),
       _Kpi('Pending Income',
-          Formatters.money(summary.pendingIncome, currency),
+          Formatters.display(summary.pendingIncome, currency),
           Icons.hourglass_bottom_outlined),
       _Kpi('Total Expenses',
-          Formatters.money(summary.totalExpenses, currency), Icons.south_east,
+          Formatters.display(summary.totalExpenses, currency), Icons.south_east,
           negative: true),
-      _Kpi('Net Profit', Formatters.money(summary.netProfit, currency),
+      _Kpi('Net Profit', Formatters.display(summary.netProfit, currency),
           Icons.savings_outlined,
           negative: summary.netProfit < 0),
       _Kpi('Active Trips', '${summary.activeTrips}',
@@ -323,13 +358,44 @@ class _SectionHeader extends StatelessWidget {
   const _SectionHeader({required this.title});
   final String title;
   @override
-  Widget build(BuildContext context) => Text(
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md, vertical: AppSpacing.sm),
+      decoration: BoxDecoration(
+        color: AppColors.oceanDeep.withValues(alpha: 0.78),
+        borderRadius: BorderRadius.circular(AppSpacing.radius),
+        border: Border.all(color: AppColors.oceanBorder),
+      ),
+      child: Text(
         title,
-        style: Theme.of(context)
-            .textTheme
-            .titleLarge
-            ?.copyWith(fontWeight: FontWeight.w700),
-      );
+        style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
+/// A readable bordered panel used to sit content above the animated scene.
+class _Panel extends StatelessWidget {
+  const _Panel({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md, vertical: AppSpacing.xs),
+      decoration: BoxDecoration(
+        color: AppColors.oceanDeep.withValues(alpha: 0.85),
+        borderRadius: BorderRadius.circular(AppSpacing.radius),
+        border: Border.all(color: AppColors.oceanBorder),
+      ),
+      child: child,
+    );
+  }
 }
 
 class _MutedCard extends StatelessWidget {
@@ -370,40 +436,9 @@ class _MiniTransaction extends StatelessWidget {
       subtitle: Text('${txn.type.label} · ${Formatters.date(txn.date)}',
           style: theme.textTheme.bodyMedium),
       trailing: Text(
-        '${credit ? '+' : '−'}${Formatters.money(txn.amount.abs(), currency)}',
+        '${credit ? '+' : '−'}${Formatters.display(txn.amount.abs(), currency)}',
         style: theme.textTheme.titleMedium
             ?.copyWith(color: color, fontWeight: FontWeight.w700),
-      ),
-    );
-  }
-}
-
-class _ActiveTripTile extends StatelessWidget {
-  const _ActiveTripTile({required this.trip, required this.currency});
-  final Trip trip;
-  final String currency;
-
-  @override
-  Widget build(BuildContext context) {
-    final ThemeData theme = Theme.of(context);
-    return Card(
-      margin: const EdgeInsets.only(bottom: AppSpacing.sm),
-      child: ListTile(
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(AppSpacing.radius)),
-        leading: const Icon(Icons.directions_boat_outlined, size: 28),
-        title: Text(trip.vessel,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: theme.textTheme.titleMedium),
-        subtitle: Text(
-            '${trip.days} days · started ${Formatters.date(trip.startDate)}',
-            style: theme.textTheme.bodyMedium),
-        trailing: Text(
-          Formatters.money(trip.income, trip.currency),
-          style: theme.textTheme.titleMedium
-              ?.copyWith(fontWeight: FontWeight.w700),
-        ),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import '../models/app_settings.dart';
 import '../models/finance_transaction.dart';
 import '../models/trip.dart';
+import 'currency_rates.dart';
 
 /// A month-keyed amount, e.g. income or expenses per month.
 typedef MonthlyMap = Map<DateTime, double>;
@@ -78,17 +79,21 @@ class FinanceCalculator {
     };
 
     for (final Trip trip in trips) {
-      // Day-rate income split across the months the trip covers.
+      // Day-rate income split across the months the trip covers (in USD).
       for (final DateTime month in income.keys) {
         final int days = trip.workingDaysInMonth(month, asOf: asOf);
-        if (days > 0) income[month] = income[month]! + days * trip.dayRate;
+        if (days > 0) {
+          income[month] = income[month]! +
+              CurrencyRates.toUsd(days * trip.dayRate, trip.currency);
+        }
       }
       // Allowance: attributed to the trip's start month, clamped to tracking.
       if (trip.totalAllowance != 0) {
         DateTime attrib = firstOfMonth(trip.startMonth);
         if (attrib.isBefore(trackStart)) attrib = trackStart;
         if (income.containsKey(attrib)) {
-          income[attrib] = income[attrib]! + trip.totalAllowance;
+          income[attrib] = income[attrib]! +
+              CurrencyRates.toUsd(trip.totalAllowance, trip.currency);
         }
       }
     }

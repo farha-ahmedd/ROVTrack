@@ -1,5 +1,7 @@
 import 'package:intl/intl.dart';
 
+import 'currency_rates.dart';
+
 /// Shared, locale-aware formatting helpers.
 class Formatters {
   const Formatters._();
@@ -12,6 +14,11 @@ class Formatters {
 
   /// e.g. "Aug 2026".
   static String monthYear(DateTime date) => _monthYear.format(date);
+
+  /// Formats a canonical USD [usd] amount into the display [currencyCode],
+  /// converting via [CurrencyRates]. Use this for all finance figures.
+  static String display(double usd, String currencyCode) =>
+      money(CurrencyRates.fromUsd(usd, currencyCode), currencyCode);
 
   /// Formats a money amount with the currency code, e.g. "USD 12,500".
   static String money(double amount, String currencyCode) {

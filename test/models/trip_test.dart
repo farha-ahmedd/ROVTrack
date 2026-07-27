@@ -2,6 +2,41 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:the_pirate_portal/models/trip.dart';
 
 void main() {
+  group('Trip status', () {
+    final DateTime now = DateTime(2026, 6, 15);
+    Trip make({required DateTime start, DateTime? end}) => Trip(
+          id: 't',
+          vessel: 'Rig',
+          startDate: start,
+          endDate: end,
+          dayRate: 100,
+          currency: 'USD',
+        );
+
+    test('future when the start date is ahead of today', () {
+      expect(make(start: DateTime(2026, 7, 1)).statusAsOf(now),
+          TripStatus.future);
+    });
+
+    test('ongoing when started and not yet ended', () {
+      expect(make(start: DateTime(2026, 6, 1)).statusAsOf(now),
+          TripStatus.ongoing);
+      expect(make(start: DateTime(2026, 6, 1), end: DateTime(2026, 6, 30))
+          .statusAsOf(now), TripStatus.ongoing);
+    });
+
+    test('completed when the end date is in the past', () {
+      expect(make(start: DateTime(2026, 5, 1), end: DateTime(2026, 5, 20))
+          .statusAsOf(now), TripStatus.completed);
+    });
+
+    test('future trip reports zero days', () {
+      // Far-future start so it's future relative to the real clock too.
+      final Trip t = make(start: DateTime(2999, 1, 1));
+      expect(t.days, 0);
+    });
+  });
+
   group('Trip', () {
     test('days is inclusive of both start and end date', () {
       final Trip trip = Trip(

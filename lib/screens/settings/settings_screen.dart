@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../../models/app_settings.dart';
@@ -8,8 +11,10 @@ import '../../providers/auth_provider.dart';
 import '../../providers/finance_provider.dart';
 import '../../services/supabase_service.dart';
 import '../../theme/app_theme.dart';
+import '../../utils/currency_rates.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/feedback.dart';
+import '../../widgets/profile_avatar.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -42,10 +47,55 @@ class SettingsScreen extends StatelessWidget {
     }
   }
 
-  Future<void> _saveSettings(BuildContext context, AppSettings next) async {
+  Future<void> _pickAvatar(BuildContext context) async {
+    final AppLockProvider lock = context.read<AppLockProvider>();
+    // The picker sends the app to the background; don't let that lock us out.
+    lock.suppressLockForPicker();
+    try {
+      final XFile? file = await ImagePicker().pickImage(
+        source: ImageSource.gallery,
+        maxWidth: 512,
+        maxHeight: 512,
+        imageQuality: 70,
+      );
+      if (file == null || !context.mounted) return;
+      final List<int> bytes = await file.readAsBytes();
+      // Keep it small enough for a text column (~700KB base64 cap).
+      if (bytes.length > 512 * 1024) {
+        if (context.mounted) {
+          showSnack(context, 'That image is too large. Try a smaller one.',
+              isError: true);
+        }
+        return;
+      }
+      final String b64 = base64Encode(bytes);
+      if (!context.mounted) return;
+      final AppSettings st = context.read<FinanceProvider>().settings;
+      await _saveSettings(context, st.copyWith(avatar: b64),
+          message: 'Photo updated');
+    } catch (_) {
+      if (context.mounted) {
+        showSnack(context, 'Could not set the photo. Please try again.',
+            isError: true);
+      }
+    } finally {
+      // Give the resume lifecycle event a moment before re-arming the lock.
+      Future<void>.delayed(const Duration(milliseconds: 600),
+          lock.resumeLockAfterPicker);
+    }
+  }
+
+  Future<void> _removeAvatar(BuildContext context) async {
+    final AppSettings st = context.read<FinanceProvider>().settings;
+    await _saveSettings(context, st.copyWith(clearAvatar: true),
+        message: 'Photo removed');
+  }
+
+  Future<void> _saveSettings(BuildContext context, AppSettings next,
+      {String message = 'Saved'}) async {
     try {
       await context.read<FinanceProvider>().saveSettings(next);
-      if (context.mounted) showSnack(context, 'Saved');
+      if (context.mounted) showSnack(context, message);
     } on DataException catch (e) {
       if (context.mounted) showSnack(context, e.message, isError: true);
     }
@@ -73,8 +123,10 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Future<void> _editInitialBalance(BuildContext context, AppSettings st) async {
+    // Shown/entered in the display currency; stored canonically in USD.
+    final double shown = CurrencyRates.fromUsd(st.initialBalance, st.baseCurrency);
     final TextEditingController controller = TextEditingController(
-        text: st.initialBalance == 0 ? '' : st.initialBalance.toString());
+        text: st.initialBalance == 0 ? '' : _trimZeros(shown));
     final double? result = await showDialog<double>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
@@ -86,7 +138,7 @@ class SettingsScreen extends StatelessWidget {
           inputFormatters: <TextInputFormatter>[
             FilteringTextInputFormatter.allow(RegExp(r'^-?\d*\.?\d{0,2}')),
           ],
-          decoration: const InputDecoration(labelText: 'Amount'),
+          decoration: InputDecoration(labelText: 'Amount (${st.baseCurrency})'),
         ),
         actions: <Widget>[
           TextButton(
@@ -102,9 +154,13 @@ class SettingsScreen extends StatelessWidget {
     );
     controller.dispose();
     if (result != null && context.mounted) {
-      await _saveSettings(context, st.copyWith(initialBalance: result));
+      final double usd = CurrencyRates.toUsd(result, st.baseCurrency);
+      await _saveSettings(context, st.copyWith(initialBalance: usd));
     }
   }
+
+  static String _trimZeros(double v) =>
+      v.truncateToDouble() == v ? v.toStringAsFixed(0) : v.toStringAsFixed(2);
 
   Future<void> _editTrackingStart(BuildContext context, AppSettings st) async {
     final DateTime? picked = await showDatePicker(
@@ -147,6 +203,13 @@ class SettingsScreen extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         children: <Widget>[
+          _ProfileHeader(
+            avatar: context.watch<FinanceProvider>().settings.avatar,
+            email: auth.email,
+            onPick: () => _pickAvatar(context),
+            onRemove: () => _removeAvatar(context),
+          ),
+          const Divider(height: AppSpacing.lg),
           const _SectionLabel('Account'),
           ListTile(
             leading: const Icon(Icons.person_outline),
@@ -171,7 +234,7 @@ class SettingsScreen extends StatelessWidget {
                   leading: const Icon(Icons.account_balance_outlined),
                   title: const Text('Starting balance'),
                   subtitle: Text(
-                      Formatters.money(st.initialBalance, st.baseCurrency)),
+                      Formatters.display(st.initialBalance, st.baseCurrency)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => _editInitialBalance(context, st),
                 ),
@@ -211,6 +274,79 @@ class SettingsScreen extends StatelessWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProfileHeader extends StatelessWidget {
+  const _ProfileHeader({
+    required this.avatar,
+    required this.email,
+    required this.onPick,
+    required this.onRemove,
+  });
+
+  final String? avatar;
+  final String? email;
+  final VoidCallback onPick;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md, vertical: AppSpacing.md),
+      child: Column(
+        children: <Widget>[
+          Stack(
+            children: <Widget>[
+              ProfileAvatar(avatar: avatar, radius: 48),
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Material(
+                  color: theme.colorScheme.primary,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    onTap: onPick,
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Icon(Icons.camera_alt,
+                          size: 18, color: theme.colorScheme.onPrimary),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.sm),
+          if (email != null)
+            Text(email!,
+                style: theme.textTheme.titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w600)),
+          const SizedBox(height: AppSpacing.xs),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              TextButton.icon(
+                onPressed: onPick,
+                icon: const Icon(Icons.photo_library_outlined, size: 18),
+                label: Text(avatar == null ? 'Add photo' : 'Change photo'),
+              ),
+              if (avatar != null)
+                TextButton.icon(
+                  onPressed: onRemove,
+                  style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  label: const Text('Remove'),
+                ),
+            ],
           ),
         ],
       ),

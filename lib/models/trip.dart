@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
+import '../utils/currency_rates.dart';
 import 'allowance.dart';
+
+/// Lifecycle status of a trip relative to today.
+enum TripStatus { future, ongoing, completed }
 
 /// A single offshore trip / rotation.
 ///
@@ -45,23 +49,40 @@ class Trip {
   final String? notes;
   final DateTime? createdAt;
 
-  /// Whether the trip has no end date yet.
-  bool get isOngoing => endDate == null;
+  /// Lifecycle status relative to [asOf] (defaults to today):
+  /// future (not started), ongoing (started, not finished), completed.
+  TripStatus statusAsOf([DateTime? asOf]) {
+    final DateTime today = DateUtils.dateOnly(asOf ?? DateTime.now());
+    final DateTime start = DateUtils.dateOnly(startDate);
+    if (start.isAfter(today)) return TripStatus.future;
+    if (endDate == null) return TripStatus.ongoing;
+    final DateTime end = DateUtils.dateOnly(endDate!);
+    return end.isBefore(today) ? TripStatus.completed : TripStatus.ongoing;
+  }
+
+  TripStatus get status => statusAsOf();
+  bool get isOngoing => status == TripStatus.ongoing;
+  bool get isFuture => status == TripStatus.future;
+  bool get isCompleted => status == TripStatus.completed;
 
   /// Sum of all allowance amounts.
   double get totalAllowance =>
       allowances.fold<double>(0, (double s, Allowance a) => s + a.amount);
 
-  /// Inclusive number of days offshore (end/today counts as a full day).
+  /// Inclusive number of days offshore so far (never negative for future trips).
   int get days {
     final DateTime end = endDate ?? DateTime.now();
     final DateTime from = DateUtils.dateOnly(startDate);
     final DateTime to = DateUtils.dateOnly(end);
-    return to.difference(from).inDays + 1;
+    final int d = to.difference(from).inDays + 1;
+    return d < 0 ? 0 : d;
   }
 
-  /// Total income earned on this trip (day rate × days + allowances).
+  /// Total income earned on this trip, in the trip's own [currency].
   double get income => days * dayRate + totalAllowance;
+
+  /// Trip income converted to USD (the app's canonical currency).
+  double get incomeUsd => CurrencyRates.toUsd(income, currency);
 
   factory Trip.fromMap(Map<String, dynamic> map) {
     // Allowances come from the `allowances` JSONB list; fall back to the legacy

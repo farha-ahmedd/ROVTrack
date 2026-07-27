@@ -31,6 +31,7 @@ class _CertificateFormScreenState extends State<CertificateFormScreen> {
   DateTime? _issueDate;
   DateTime? _expiryDate;
   bool _saving = false;
+  late String _initialSignature;
 
   @override
   void initState() {
@@ -42,6 +43,35 @@ class _CertificateFormScreenState extends State<CertificateFormScreen> {
     _notes = TextEditingController(text: c?.notes ?? '');
     _issueDate = c?.issueDate;
     _expiryDate = c?.expiryDate;
+    _initialSignature = _signature();
+  }
+
+  String _signature() => <String>[
+        _name.text.trim(),
+        _issuer.text.trim(),
+        _reference.text.trim(),
+        _notes.text.trim(),
+        _issueDate?.toIso8601String() ?? '',
+        _expiryDate?.toIso8601String() ?? '',
+      ].join('~');
+
+  bool _isChanged() => _signature() != _initialSignature;
+
+  Future<void> _onPop(bool didPop) async {
+    if (didPop || _saving) return;
+    if (!_isChanged()) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    final String? choice = await saveOrDiscardDialog(context,
+        title: 'Save certificate?',
+        message: 'Do you want to save this certificate or discard it?');
+    if (!mounted) return;
+    if (choice == 'discard') {
+      Navigator.of(context).pop();
+    } else if (choice == 'save') {
+      await _save();
+    }
   }
 
   @override
@@ -116,11 +146,15 @@ class _CertificateFormScreenState extends State<CertificateFormScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.isEditing ? 'Edit certificate' : 'Add certificate'),
-      ),
-      body: SafeArea(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) => _onPop(didPop),
+      child: Scaffold(
+        appBar: AppBar(
+          title:
+              Text(widget.isEditing ? 'Edit certificate' : 'Add certificate'),
+        ),
+        body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
@@ -207,6 +241,7 @@ class _CertificateFormScreenState extends State<CertificateFormScreen> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

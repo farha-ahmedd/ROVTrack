@@ -169,7 +169,7 @@ class _TransactionTile extends StatelessWidget {
               ),
               const SizedBox(width: AppSpacing.sm),
               Text(
-                '$sign${Formatters.money(txn.amount.abs(), currency)}',
+                '$sign${Formatters.display(txn.amount.abs(), currency)}',
                 style: theme.textTheme.titleSmall
                     ?.copyWith(color: amountColor, fontWeight: FontWeight.w700),
               ),

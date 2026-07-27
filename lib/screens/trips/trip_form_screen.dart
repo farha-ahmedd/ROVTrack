@@ -52,6 +52,7 @@ class _TripFormScreenState extends State<TripFormScreen> {
   DateTime? _endDate;
   late String _currency;
   bool _saving = false;
+  late String _initialSignature;
 
   @override
   void initState() {
@@ -71,6 +72,7 @@ class _TripFormScreenState extends State<TripFormScreen> {
     _startDate = t?.startDate ?? DateUtils.dateOnly(DateTime.now());
     _endDate = t?.endDate;
     _currency = t?.currency ?? kSupportedCurrencies.first;
+    _initialSignature = _signature();
   }
 
   @override
@@ -116,19 +118,25 @@ class _TripFormScreenState extends State<TripFormScreen> {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
 
-    // Only one ongoing trip at a time.
-    if (_endDate == null) {
+    // Warn only if this trip is ongoing *now* and another ongoing trip exists.
+    final bool ongoingNow = _endDate == null &&
+        !DateUtils.dateOnly(_startDate)
+            .isAfter(DateUtils.dateOnly(DateTime.now()));
+    if (ongoingNow) {
       final bool anotherOngoing = context
           .read<TripProvider>()
           .trips
           .any((Trip t) => t.isOngoing && t.id != widget.trip?.id);
       if (anotherOngoing) {
-        showSnack(
+        final bool proceed = await confirmDialog(
           context,
-          'You already have an ongoing trip. End it first, or set an end date.',
-          isError: true,
+          title: 'Another ongoing trip',
+          message: 'You already have an ongoing trip. Do you want to add '
+              'this one as well?',
+          confirmLabel: 'Continue',
+          destructive: false,
         );
-        return;
+        if (!proceed || !mounted) return;
       }
     }
 
@@ -186,12 +194,54 @@ class _TripFormScreenState extends State<TripFormScreen> {
     }
   }
 
+  /// Snapshot of every field, used to detect real changes.
+  String _signature() => <String>[
+        _vessel.text.trim(),
+        _client.text.trim(),
+        _system.text.trim(),
+        _role.text.trim(),
+        _notes.text.trim(),
+        _dayRate.text.trim(),
+        _currency,
+        _startDate.toIso8601String(),
+        _endDate?.toIso8601String() ?? '',
+        _allowanceRows
+            .map((_AllowanceRow r) =>
+                '${r.label.text.trim()}:${r.amount.text.trim()}')
+            .join('|'),
+      ].join('~');
+
+  bool _isChanged() => _signature() != _initialSignature;
+
+  /// Intercepts back navigation to offer Save or Discard — only if changed.
+  Future<void> _onPop(bool didPop) async {
+    if (didPop || _saving) return;
+    if (!_isChanged()) {
+      if (mounted) Navigator.of(context).pop();
+      return;
+    }
+    final String? choice = await saveOrDiscardDialog(
+      context,
+      title: 'Save trip?',
+      message: 'Do you want to save this trip or discard it?',
+    );
+    if (!mounted) return;
+    if (choice == 'discard') {
+      Navigator.of(context).pop();
+    } else if (choice == 'save') {
+      await _save(); // pops on success; stays if validation fails
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.isEditing ? 'Edit trip' : 'Add trip'),
-      ),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (bool didPop, Object? result) => _onPop(didPop),
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(widget.isEditing ? 'Edit trip' : 'Add trip'),
+        ),
       body: SafeArea(
         child: Align(
           alignment: Alignment.topCenter,
@@ -329,6 +379,7 @@ class _TripFormScreenState extends State<TripFormScreen> {
               ),
             ),
           ),
+        ),
         ),
       ),
     );

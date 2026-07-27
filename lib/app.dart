@@ -12,6 +12,7 @@ import 'screens/auth/login_screen.dart';
 import 'screens/home/home_shell.dart';
 import 'screens/lock/lock_screen.dart';
 import 'theme/app_theme.dart';
+import 'widgets/feedback.dart';
 import 'widgets/state_views.dart';
 
 /// Root of the app once Supabase has been initialised.
@@ -40,6 +41,7 @@ class PiratePortalApp extends StatelessWidget {
       child: MaterialApp(
         title: 'The Pirate Portal',
         debugShowCheckedModeBanner: false,
+        navigatorKey: rootNavigatorKey,
         theme: AppTheme.ocean(),
         darkTheme: AppTheme.ocean(),
         home: const _AppGate(),

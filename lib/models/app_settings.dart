@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 
-/// Per-user financial settings: starting balance, base currency, and the month
-/// from which income tracking begins.
+/// Per-user financial settings: starting balance, base currency, the month
+/// from which income tracking begins, and an optional profile picture.
 @immutable
 class AppSettings {
   const AppSettings({
     required this.initialBalance,
     required this.baseCurrency,
     required this.trackingStart,
+    this.avatar,
   });
 
   final double initialBalance;
@@ -15,6 +16,9 @@ class AppSettings {
 
   /// First day of the first tracked month.
   final DateTime trackingStart;
+
+  /// Base64-encoded profile picture (small, compressed), or null.
+  final String? avatar;
 
   factory AppSettings.defaults() => AppSettings(
         initialBalance: 0,
@@ -29,6 +33,7 @@ class AppSettings {
       trackingStart: map['tracking_start'] == null
           ? DateTime(DateTime.now().year, DateTime.now().month, 1)
           : DateTime.parse(map['tracking_start'] as String),
+      avatar: map['avatar'] as String?,
     );
   }
 
@@ -37,8 +42,9 @@ class AppSettings {
       'user_id': userId,
       'initial_balance': initialBalance,
       'base_currency': baseCurrency,
-      'tracking_start': _dateOnly(
-          DateTime(trackingStart.year, trackingStart.month, 1)),
+      'tracking_start':
+          _dateOnly(DateTime(trackingStart.year, trackingStart.month, 1)),
+      'avatar': avatar,
       'updated_at': DateTime.now().toIso8601String(),
     };
   }
@@ -47,11 +53,14 @@ class AppSettings {
     double? initialBalance,
     String? baseCurrency,
     DateTime? trackingStart,
+    String? avatar,
+    bool clearAvatar = false,
   }) {
     return AppSettings(
       initialBalance: initialBalance ?? this.initialBalance,
       baseCurrency: baseCurrency ?? this.baseCurrency,
       trackingStart: trackingStart ?? this.trackingStart,
+      avatar: clearAvatar ? null : (avatar ?? this.avatar),
     );
   }
 

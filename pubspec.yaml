@@ -22,6 +22,9 @@ dependencies:
   # Charts (dashboard bar/line/donut)
   fl_chart: ^0.69.2
 
+  # Profile picture picking
+  image_picker: ^1.1.2
+
   # Local app lock (biometric / PIN) + secure storage for the PIN hash
   local_auth: ^2.3.0
   flutter_secure_storage: ^9.2.2

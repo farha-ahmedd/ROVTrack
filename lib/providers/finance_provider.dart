@@ -147,11 +147,12 @@ class FinanceProvider extends ChangeNotifier {
   /// income entry equal to its income; an ongoing trip has none.
   Future<void> onTripSaved(Trip trip) async {
     final FinanceTransaction? existing = _linkedIncome(trip.id);
-    if (trip.isOngoing) {
+    // Income is banked only once a trip is completed (future/ongoing don't bank).
+    if (trip.status != TripStatus.completed) {
       if (existing != null) await deleteTransaction(existing.id);
       return;
     }
-    final double amount = trip.income;
+    final double amount = trip.incomeUsd; // stored canonically in USD
     final DateTime date = trip.endDate ?? DateTime.now();
     if (existing == null) {
       await addTransaction(FinanceTransaction(
